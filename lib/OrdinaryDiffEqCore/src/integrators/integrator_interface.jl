@@ -490,6 +490,7 @@ function SciMLBase.reinit!(
         reinit_retcode = true,
         rng = nothing
     )
+    take_domain_check_failure!(integrator.f)
     if reinit_dae && SciMLBase.has_initializeprob(integrator.sol.prob.f)
         # This is `remake` infrastructure. `reinit!` is somewhat like `remake` for
         # integrators, so we reuse some of the same pieces. If we pass `integrator.p`

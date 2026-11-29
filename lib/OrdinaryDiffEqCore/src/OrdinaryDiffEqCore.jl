@@ -43,6 +43,20 @@ import DiffEqBase: ODE_DEFAULT_NORM,
     domain_checks_failing, find_domain_checks,
     isoutofdomain_report
 
+# Older DiffEqBase builds can still solve unguarded problems.
+@static if isdefined(DiffEqBase, :fresh_domain_check_state) &&
+        isdefined(DiffEqBase, :take_domain_check_failure!)
+    import DiffEqBase: fresh_domain_check_state, take_domain_check_failure!
+else
+    function fresh_domain_check_state(f)
+        if find_domain_checks(f) !== nothing
+            throw(ArgumentError("domain_checks requires failure tracking support from DiffEqBase."))
+        end
+        return f
+    end
+    take_domain_check_failure!(f) = false
+end
+
 import DiffEqBase: @isoutofdomain
 export @isoutofdomain
 

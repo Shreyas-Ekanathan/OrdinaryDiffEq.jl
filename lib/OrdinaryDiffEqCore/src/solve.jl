@@ -325,6 +325,7 @@ Base.@constprop :aggressive function _ode_init(
     else
         f = deepcopy(prob.f)
     end
+    f = fresh_domain_check_state(f)
 
     if isnothing(alias.alias_p) || alias.alias_p
         p = prob.p
@@ -545,7 +546,7 @@ Base.@constprop :aggressive function _ode_init(
         # Use it directly instead of allocating a recursivecopy(u) that would
         # immediately be discarded.
         uprev = _uprev
-    elseif uses_uprev(_alg, adaptive) || calck
+    elseif uses_uprev(_alg, adaptive) || calck || find_domain_checks(f) !== nothing
         uprev = recursivecopy(u)
     else
         # Some algorithms do not use `uprev` explicitly. In that case, we can save
@@ -674,8 +675,8 @@ Base.@constprop :aggressive function _ode_init(
         TsSearchHint(ts)
     end
     id = InterpolationData(
-        f, timeseries, ts, ks, alg_choice, dense, cache, differential_vars, false,
-        ts_hint
+        fresh_domain_check_state(f),
+        timeseries, ts, ks, alg_choice, dense, cache, differential_vars, false, ts_hint
     )
 
     _sol_kwargs = if !isnothing(W)
