@@ -282,9 +282,8 @@ isimplicit(alg::CompositeAlgorithm) = any(isimplicit.(alg.algs))
 """
     supports_domain_checks(alg) -> Bool
 
-Opt in to the `domain_checks` solver keyword: these algorithms turn a `NaN` right-hand-side
-into a step rejection and a retry with a smaller `dt`, which is the recovery path a failing
-predicate relies on.
+Opt in to the `domain_checks` solver keyword. The integrator rejects a step when a
+predicate fails and retries with a smaller `dt` when adaptive stepping allows it.
 
 Exponential and linear-exponential methods are excluded. They reach into the operator or
 the right-hand-side directly rather than calling through `integrator.f`, so a wrapped

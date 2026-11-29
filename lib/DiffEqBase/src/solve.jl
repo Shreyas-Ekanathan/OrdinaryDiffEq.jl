@@ -556,12 +556,12 @@ explanations of the timestepping algorithms, see the
   `(u,p,t) -> Pair{Bool,<:AbstractString}` (to attach a custom message). Each is
   checked against the state before every right-hand-side evaluation, including
   intermediate stages and Newton iterations, where `isoutofdomain` only inspects the
-  state once per tentative step. A failing predicate rejects the step and retries with
-  a smaller `dt`, so it requires `adaptive = true`; under fixed steps the solve stops
-  with `ReturnCode.Unstable` instead. Requires an `ODEFunction` right-hand-side and an
-  OrdinaryDiffEq.jl solver — other combinations throw rather than silently ignore the
-  checks. A `Vector` of mixed predicate types works but dispatches dynamically on
-  every evaluation. Disabled by default.
+  state once per tentative step. A failing predicate rejects the step. Adaptive stepping
+  retries with a smaller `dt` when possible. A failure at the starting point of a step,
+  during a fixed step, or at the minimum step size stops the solve with
+  `ReturnCode.Unstable`. Requires an `ODEFunction` right-hand-side and an OrdinaryDiffEq.jl
+  solver. A `Vector` of mixed predicate types dispatches dynamically on every evaluation.
+  Disabled by default.
 * `unstable_check`: Specifies a function `unstable_check(dt,u,p,t)` where, when
   it returns true, it will cause the solver to exit and throw a warning. Defaults
   to `any(isnan,u)`, i.e. checking if any value is a NaN.

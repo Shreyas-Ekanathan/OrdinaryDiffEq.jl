@@ -22,28 +22,31 @@ right-hand-side) and by diagnostics (to explain which predicate failed).
 end
 
 """
-    DomainCheckedFunction{iip, F, C}(f, pre_checks)
+    DomainCheckedFunction{iip}(f, pre_checks)
 
 Wraps a raw ODE right-hand-side callable `f` together with a tuple/vector of `pre_checks`
 predicates, each of the form `(u, p, t) -> Bool` or `(u, p, t) -> Pair{Bool, <:AbstractString}`.
-Before calling `f`, every predicate is evaluated against `u`. If any predicate fails, `f` is
-not called at all, and instead, a `NaN` is injected into the state. A failing check therefore 
-falls into the NaN-detection in the adaptive step controller
-(`integrator.isout = ... || isnan(EEst) || isinf(EEst)`) straight into a
-shrink-and-retry.
+Before calling `f`, every predicate is evaluated against `u`. If any predicate fails, the
+wrapper records the failure and supplies a NaN derivative. The integrator rejects the
+attempt and retries with a smaller step when adaptive stepping allows it.
 
 Constructed automatically from the `domain_checks` solver keyword, by
 [`apply_domain_checks`](@ref), as the outermost layer of `f.f` — outside any
 `FunctionWrappersWrapper` `promote_f` may have installed. [`strip_domain_checks`](@ref)
 removes it again for the code paths that must not see the checks.
 """
-struct DomainCheckedFunction{iip, F, C}
-    f::F
-    pre_checks::C
+mutable struct DomainCheckedFunction{iip, F, C}
+    const f::F
+    const pre_checks::C
+    @atomic failed::Bool
 end
 
 function DomainCheckedFunction{iip}(f::F, pre_checks::C) where {iip, F, C}
     return DomainCheckedFunction{iip, F, C}(f, pre_checks)
+end
+
+function DomainCheckedFunction{iip, F, C}(f::F, pre_checks::C) where {iip, F, C}
+    return DomainCheckedFunction{iip, F, C}(f, pre_checks, false)
 end
 
 unwrapped_f(dcf::DomainCheckedFunction) = unwrapped_f(dcf.f)
@@ -52,6 +55,7 @@ function (dcf::DomainCheckedFunction{true})(du, u, p, t)
     if domain_checks_failing(dcf.pre_checks, u, p, t) === nothing
         dcf.f(du, u, p, t)
     else
+        @atomic dcf.failed = true
         du .= NaN
     end
     return nothing
@@ -59,9 +63,23 @@ end
 
 function (dcf::DomainCheckedFunction{false})(u, p, t)
     domain_checks_failing(dcf.pre_checks, u, p, t) === nothing && return dcf.f(u, p, t)
+    @atomic dcf.failed = true
     #maintain units of u
     return u .* (zero(eltype(u)) / zero(eltype(u)))
 end
+
+# A concretized problem can be reused by multiple integrators. Each attempt's
+# failure flag belongs to the integrator, while the RHS and checks can be shared.
+fresh_domain_check_state(f) = f
+function fresh_domain_check_state(f::ODEFunction)
+    dcf = f.f
+    dcf isa DomainCheckedFunction || return f
+    return @set f.f = DomainCheckedFunction{isinplace(f)}(dcf.f, dcf.pre_checks)
+end
+
+take_domain_check_failure!(f) = false
+take_domain_check_failure!(f::ODEFunction) = take_domain_check_failure!(f.f)
+take_domain_check_failure!(f::DomainCheckedFunction) = @atomicswap f.failed = false
 
 """
     strip_domain_checks(f)
@@ -112,9 +130,8 @@ end
 
 Whether `alg` implements the step-rejection recovery that the `domain_checks` keyword
 relies on. `false` by default: DiffEqBase installs the checks during problem
-concretization, which every solver package routes through, but only the solvers that turn
-a NaN right-hand-side into a smaller-`dt` retry can honor them. Passing `domain_checks` to
-any other solver is an error rather than a silently different meaning.
+concretization, which every solver package routes through. A solver that opts in must
+reject an attempt when the wrapper records a failed check.
 """
 supports_domain_checks(alg) = false
 

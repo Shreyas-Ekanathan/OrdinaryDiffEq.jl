@@ -116,6 +116,12 @@ function loopheader!(integrator)
     modify_dt_for_tstops!(integrator)
     shrink_noise_to_integrator_dt!(integrator)
     integrator.force_stepfail = false
+    # A failed derivative evaluation at the step's starting point cannot be
+    # recovered by shrinking the step.
+    if DiffEqBase.take_domain_check_failure!(integrator.f)
+        integrator.sol = SciMLBase.solution_new_retcode(integrator.sol, ReturnCode.Unstable)
+        integrator.do_error_check = true
+    end
     return nothing
 end
 
@@ -589,7 +595,22 @@ function _loopfooter!(integrator)
     loopfooter_reset!(integrator)
     integrator.do_error_check = true
     ttmp = integrator.t + integrator.dt
-    if integrator.force_stepfail
+    if DiffEqBase.take_domain_check_failure!(integrator.f)
+        integrator.force_stepfail = true
+        integrator.accept_step = false
+        integrator.isout = true
+        increment_reject!(integrator.stats)
+        # Finalization can save the last accepted state even after a rejection.
+        if isinplace(integrator.sol.prob)
+            recursivecopy!(integrator.u, integrator.uprev)
+        else
+            integrator.u = integrator.uprev
+        end
+        if !integrator.opts.adaptive || abs(integrator.dt) <= timedepentdtmin(integrator)
+            integrator.sol = SciMLBase.solution_new_retcode(integrator.sol, ReturnCode.Unstable)
+        end
+        return nothing
+    elseif integrator.force_stepfail
         if integrator.opts.adaptive
             handle_force_stepfail!(integrator)
         elseif integrator.last_stepfail
@@ -600,7 +621,7 @@ function _loopfooter!(integrator)
     elseif integrator.opts.adaptive
         q = stepsize_controller!(integrator, integrator.alg)
         apply_solve_step_limiter!(integrator, ttmp)
-        integrator.isout = integrator.opts.isoutofdomain(integrator.u, integrator.p, ttmp) || isnan(get_EEst(integrator)) || isinf(get_EEst(integrator))
+        integrator.isout = integrator.opts.isoutofdomain(integrator.u, integrator.p, ttmp)
         integrator.accept_step = (
             !integrator.isout &&
                 accept_step_controller(

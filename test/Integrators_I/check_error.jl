@@ -61,3 +61,46 @@ end
 
 @test_throws ArgumentError solve(prob, Euler(), dt = 0.1, adaptive = true)
 @test_throws ArgumentError solve(prob, Euler())
+
+@testset "Failed domain checks reject a step" begin
+    function constant_rate!(du, u, p, t)
+        du[1] = 1.0
+        return nothing
+    end
+    problems = (
+        ODEProblem((u, p, t) -> 1.0, 1.0, (0.0, 0.1)),
+        ODEProblem(constant_rate!, [1.0], (0.0, 0.1)),
+    )
+    checks = ((u, p, t) -> iszero(t),)
+    for prob in problems, options in ((; adaptive = false), (; force_dtmin = true, dtmin = 0.1))
+        @testset "$(typeof(prob.u0)), $(options)" begin
+            sol = solve(prob, Tsit5(); dt = 0.1, domain_checks = checks, options...)
+            @test sol.retcode == ReturnCode.Unstable
+            @test sol.t == [0.0]
+            @test sol.u == [prob.u0]
+            @test sol.stats.naccept == 0
+            @test sol.stats.nreject >= 1
+
+            integrator = init(
+                prob, Tsit5(); dt = 0.1, domain_checks = checks, save_start = false, options...
+            )
+            @test step!(integrator) == ReturnCode.Unstable
+            @test integrator.t == 0.0
+            @test integrator.sol.u == [prob.u0]
+        end
+    end
+
+    prob = first(problems)
+    checks = ((u, p, t) -> !iszero(t),)
+    sol = solve(prob, Tsit5(); dt = 0.1, dtmin = 0.01, force_dtmin = true, domain_checks = checks)
+    @test sol.retcode == ReturnCode.Unstable
+    @test sol.t == [0.0]
+    @test sol.u == [1.0]
+
+    prob = ODEProblem((u, p, t) -> -10u, 1.0, (0.0, 0.2))
+    checks = ((u, p, t) -> u > 0,)
+    sol = solve(prob, Tsit5(); dt = 0.2, domain_checks = checks)
+    @test sol.retcode == ReturnCode.Success
+    @test sol.stats.nreject > 0
+    @test sol.u[end] ≈ exp(-2) rtol = 1.0e-3
+end
