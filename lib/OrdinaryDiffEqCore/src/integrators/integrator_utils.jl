@@ -118,7 +118,7 @@ function loopheader!(integrator)
     integrator.force_stepfail = false
     # A failed derivative evaluation at the step's starting point cannot be
     # recovered by shrinking the step.
-    if DiffEqBase.take_domain_check_failure!(integrator.f)
+    if take_domain_check_failure!(integrator.f)
         integrator.sol = SciMLBase.solution_new_retcode(integrator.sol, ReturnCode.Unstable)
         integrator.do_error_check = true
     end
@@ -595,7 +595,7 @@ function _loopfooter!(integrator)
     loopfooter_reset!(integrator)
     integrator.do_error_check = true
     ttmp = integrator.t + integrator.dt
-    if DiffEqBase.take_domain_check_failure!(integrator.f)
+    if take_domain_check_failure!(integrator.f)
         integrator.force_stepfail = true
         integrator.accept_step = false
         integrator.isout = true

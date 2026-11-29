@@ -325,7 +325,7 @@ Base.@constprop :aggressive function _ode_init(
     else
         f = deepcopy(prob.f)
     end
-    f = DiffEqBase.fresh_domain_check_state(f)
+    f = fresh_domain_check_state(f)
 
     if isnothing(alias.alias_p) || alias.alias_p
         p = prob.p
@@ -675,7 +675,7 @@ Base.@constprop :aggressive function _ode_init(
         TsSearchHint(ts)
     end
     id = InterpolationData(
-        DiffEqBase.fresh_domain_check_state(f),
+        fresh_domain_check_state(f),
         timeseries, ts, ks, alg_choice, dense, cache, differential_vars, false, ts_hint
     )
 

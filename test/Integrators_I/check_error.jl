@@ -1,5 +1,6 @@
 using OrdinaryDiffEq, Test
 using OrdinaryDiffEqLowOrderRK
+using OrdinaryDiffEqLowStorageRK: CarpenterKennedy2N54
 using OrdinaryDiffEqNonlinearSolve: BrownFullBasicInit
 
 f_ec(u, p, t) = exp(u)
@@ -103,4 +104,37 @@ end
     @test sol.retcode == ReturnCode.Success
     @test sol.stats.nreject > 0
     @test sol.u[end] ≈ exp(-2) rtol = 1.0e-3
+end
+
+@testset "Rollback without a solver-owned previous state" begin
+    prob = ODEProblem((du, u, p, t) -> fill!(du, 1.0), [1.0], (0.0, 0.1))
+    checks = ((u, p, t) -> iszero(t),)
+    integrator = init(
+        prob, CarpenterKennedy2N54(); adaptive = false, dt = 0.1,
+        domain_checks = checks, dense = false, calck = false, save_start = false
+    )
+    @test step!(integrator) == ReturnCode.Unstable
+    @test integrator.u == [1.0]
+    @test integrator.sol.u == [[1.0]]
+end
+
+@testset "Integrators sharing a concretized problem have independent guards" begin
+    prob = ODEProblem((u, p, t) -> 1.0, 1.0, (0.0, 0.1))
+    allow = Ref(true)
+    checks = ((u, p, t) -> allow[],)
+    rejecting = init(prob, Tsit5(); adaptive = false, dt = 0.1, domain_checks = checks)
+    other = init(rejecting.sol.prob, Tsit5(); adaptive = false, dt = 0.1)
+    allow[] = false
+    @test isnan(rejecting.f(1.0, rejecting.p, 0.1))
+    allow[] = true
+    @test solve!(other).retcode == ReturnCode.Success
+    @test other.u ≈ 1.1
+    @test step!(rejecting) == ReturnCode.Unstable
+    @test rejecting.t == 0.0
+
+    allow[] = false
+    @test isnan(rejecting.f(1.0, rejecting.p, 0.1))
+    allow[] = true
+    reinit!(rejecting)
+    @test solve!(rejecting).retcode == ReturnCode.Success
 end
